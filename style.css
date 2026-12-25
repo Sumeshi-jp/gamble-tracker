@@ -34,6 +34,8 @@ strong, dd { font-family: var(--number); }
 .plus { color: var(--plus); } .minus { color: var(--minus); }
 .ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .skip { position: fixed; top: 8px; left: 8px; z-index: 40; padding: 12px 16px; background: var(--ink); color: var(--page); transform: translateY(-200%); } .skip:focus { transform: none; }
+/* 横の動きは月の切り替えに使うので、ブラウザには縦スクロールと拡大だけを任せる */
+main { min-height: calc(100dvh - 56px - env(safe-area-inset-top)); touch-action: pan-y pinch-zoom; }
 main:focus, h1:focus { outline: none; }
 
 /* 枠組み */

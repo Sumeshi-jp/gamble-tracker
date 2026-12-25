@@ -476,6 +476,31 @@
   $('prev').onclick = () => go(L.shiftMonth(month, -1));
   $('next').onclick = () => go(L.shiftMonth(month, 1));
   $('today').onclick = () => go(now().slice(0, 7));
+
+  // 設定以外の画面は、横スライドで月を変える（左へ＝次の月、右へ＝前の月）
+  // 縦スクロール・2本指・画面の端から始まる「戻る」操作では動かさない
+  // グラフはなぞると金額が出るので、さっと払ったときだけ月を変える
+  const FLICK_MS = 300;
+  let swipe = null;
+  const main = $('main');
+  main.addEventListener('touchstart', (ev) => {
+    const t = ev.touches[0];
+    const ok = page !== 'settings' && ev.touches.length === 1 && t.clientX > 24 && t.clientX < innerWidth - 24;
+    swipe = ok ? { x: t.clientX, y: t.clientY, until: ev.target.closest('.chart') ? ev.timeStamp + FLICK_MS : Infinity } : null;
+  }, { passive: true });
+  main.addEventListener('touchcancel', () => { swipe = null; });
+  main.addEventListener('touchend', (ev) => {
+    if (!swipe) return;
+    const t = ev.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    const late = ev.timeStamp > swipe.until;
+    swipe = null;
+    if (late || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const by = dx < 0 ? 1 : -1;
+    go(L.shiftMonth(month, by));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.querySelector(`[data-page="${page}"]`).animate(
+      [{ transform: `translateX(${by * 32}px)`, opacity: 0.3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+  });
   $('scope').addEventListener('change', render);
   $('hide-toggle').onclick = () => setUi({ hidden: !ui.hidden });
   $('theme-toggle').onclick = () => setUi({ theme: isDark() ? 'light' : 'dark' });
