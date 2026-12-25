@@ -148,7 +148,7 @@
     renderBudget(t.outlay, t.pendingCount);
     $('list').replaceChildren(...(t.count
       ? L.byDay(entries).map((g) => el('section', { className: 'day-group' },
-        el('div', { className: 'day-head' }, el('h3', {}, dayName(g.name)), el('span', { className: tone(g.net) }, g.count === g.pendingCount ? '' : signed(g.net))),
+        el('div', { className: 'day-head' }, el('h3', {}, dayName(g.name)), g.count === g.pendingCount ? el('span', { className: tone(g.pendingNet) }, `仮 ${signed(g.pendingNet)}`) : el('span', { className: tone(g.net) }, signed(g.net))),
         rows(g.list, false)))
       : [emptyMonth()]));
   }
@@ -196,7 +196,7 @@
           el('span', { title: e.pack || e.shop }, e.pack || e.shop || '名前なし'),
           el('span', { className: 'sub' }, [confirm && dayName(e.date), e.pack && e.shop, e.memo].filter(Boolean).join('・'))),
         el('span', { className: 'row-num' },
-          el('strong', { className: e.pending ? '' : tone(net) }, ...(e.pending ? [el('span', { className: 'tag' }, '仮')] : []), signed(net)),
+          el('strong', { className: tone(net) }, ...(e.pending ? [el('span', { className: 'tag' }, '仮')] : []), signed(net)),
           el('span', { className: 'sub' }, `${yen(e.spent)} → ${yen(e.returned)}`)));
       b.onclick = () => openEntry(e);
       if (!confirm) return el('li', {}, b);
@@ -223,8 +223,9 @@
       const t = L.total(L.inPeriod(entries, date));
       const b = el('button', {
         type: 'button', className: 'day' + (date === now() ? ' today' : ''), 'aria-pressed': String(date === day),
-        'aria-label': `${dayName(date)} ${t.count ? `${t.count}件 ${t.pendingCount ? `うち仮${t.pendingCount}件 ` : ''}収支${signed(t.net)}` : '記録なし'}`,
-      }, el('span', {}, String(d)), el('span', { className: 'amt ' + tone(t.net) }, !t.count ? '' : t.count === t.pendingCount ? '仮' : compact(t.net)));
+        'aria-label': `${dayName(date)} ${t.count ? [`${t.count}件`, t.count > t.pendingCount && `収支${signed(t.net)}`, t.pendingCount && `仮収支${signed(t.pendingNet)}`].filter(Boolean).join(' ') : '記録なし'}`,
+      }, el('span', {}, String(d)), ...(t.count > t.pendingCount ? [el('span', { className: 'amt ' + tone(t.net) }, compact(t.net))] : []),
+      ...(t.pendingCount ? [el('span', { className: 'amt pend' }, el('span', {}, '仮'), el('span', { className: tone(t.pendingNet) }, compact(t.pendingNet)))] : []));
       b.dataset.date = date;
       b.onclick = () => { picked = date; render(); };
       cells.push(b);
@@ -370,7 +371,7 @@
     const spent = L.parseAmount(f.spent.value), returned = L.parseAmount(f.returned.value);
     const net = (returned || 0) - (spent || 0);
     const ready = (spent !== null || returned !== null) && !Number.isNaN(spent) && !Number.isNaN(returned);
-    put('entry-net', ready ? signed(net) : '—', ready && !pending ? tone(net) : '');
+    put('entry-net', ready ? signed(net) : '—', ready ? tone(net) : '');
     const date = f.date.value;
     let msg = '';
     if (state.budget !== null && L.isDate(date) && !Number.isNaN(spent)) {
