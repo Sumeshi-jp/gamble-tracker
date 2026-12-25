@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 外部への通信を禁止し、収支データが端末の外に出ないようにする -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="オリパで使った額と戻った額を記録する収支帳。データはブラウザの中だけに保存されます。">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<title>オリパ収支帳</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>オリパ収支帳</h1>
+  <button type="button" class="btn" id="open-settings">設定</button>
+</header>
+
+<main>
+  <p class="notice" id="notice" role="alert" hidden></p>
+
+  <div class="monthbar">
+    <button type="button" class="btn icon" id="prev" aria-label="前の月">‹</button>
+    <h2 id="month-title" aria-live="polite"></h2>
+    <button type="button" class="btn icon" id="next" aria-label="次の月">›</button>
+    <button type="button" class="btn" id="today">今月</button>
+    <button type="button" class="btn primary" id="add">記録する</button>
+  </div>
+
+  <section class="card summary" aria-label="月の収支">
+    <div class="net">
+      <span class="label">この月の収支</span>
+      <strong id="net"></strong>
+    </div>
+    <dl class="figures">
+      <div><dt>使った額</dt><dd id="spent"></dd></div>
+      <div><dt>戻った額</dt><dd id="returned"></dd></div>
+      <div><dt>回収率</dt><dd id="rate"></dd></div>
+      <div><dt>全期間の収支</dt><dd id="all-net"></dd></div>
+    </dl>
+    <div class="budget" id="budget"></div>
+  </section>
+
+  <div class="columns">
+    <section class="card" aria-labelledby="cal-h">
+      <h3 id="cal-h">カレンダー</h3>
+      <div class="cal" id="calendar"></div>
+    </section>
+    <section class="card" aria-labelledby="list-h">
+      <div class="head">
+        <h3 id="list-h"></h3>
+        <button type="button" class="btn small" id="clear-day" hidden>月全体を表示</button>
+      </div>
+      <ul class="list" id="list"></ul>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="year-h">
+    <h3 id="year-h"></h3>
+    <div class="charts">
+      <figure><figcaption>月ごとの収支</figcaption><div class="chart" id="bars"></div></figure>
+      <figure><figcaption>1月からの累計収支</figcaption><div class="chart" id="line"></div></figure>
+    </div>
+    <div class="scroll">
+      <table>
+        <caption>月別の集計（円）</caption>
+        <thead><tr><th scope="col">月</th><th scope="col">使った額</th><th scope="col">戻った額</th><th scope="col">収支</th><th scope="col">累計</th></tr></thead>
+        <tbody id="year-rows"></tbody>
+        <tfoot id="year-foot"></tfoot>
+      </table>
+    </div>
+  </section>
+</main>
+
+<dialog id="entry" aria-labelledby="entry-h">
+  <form id="entry-form" novalidate>
+    <h2 id="entry-h"></h2>
+    <label>日付<input type="date" name="date" required></label>
+    <label>サイト・店<input name="shop" list="shops" maxlength="60" autocomplete="off"></label>
+    <datalist id="shops"></datalist>
+    <label>オリパ名<input name="pack" maxlength="80" autocomplete="off"></label>
+    <div class="pair">
+      <label>使った額（円）<input name="spent" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+      <label>戻った額（円）<input name="returned" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="ret-hint"></label>
+    </div>
+    <p class="hint" id="ret-hint">戻った額には、ポイント還元・売却額・手元に残したカードの相場を合計して入れます。</p>
+    <label>メモ<textarea name="memo" rows="2" maxlength="300"></textarea></label>
+    <p class="hint" id="entry-budget"></p>
+    <p class="error" id="entry-error" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="delete">削除</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>キャンセル</button>
+      <button type="submit" class="btn primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm" role="alertdialog" aria-labelledby="confirm-h" aria-describedby="confirm-p">
+  <h2 id="confirm-h">この記録を削除しますか？</h2>
+  <p id="confirm-p"></p>
+  <div class="actions">
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-close>キャンセル</button>
+    <button type="button" class="btn danger" id="confirm-delete">削除する</button>
+  </div>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settings-h">
+  <h2 id="settings-h">設定</h2>
+  <form id="budget-form" novalidate>
+    <label>月に使う上限（円）<input name="budget" inputmode="numeric" autocomplete="off" placeholder="未設定" aria-describedby="budget-hint"></label>
+    <p class="hint" id="budget-hint">使った額の合計で判定します。空欄にすると上限なしになります。</p>
+    <p class="error" id="budget-error" role="alert"></p>
+    <button type="submit" class="btn primary">上限を保存</button>
+  </form>
+  <h3>バックアップ</h3>
+  <p class="hint">記録はこのブラウザの中だけにあります。閲覧データを消すと記録も消えるので、ときどき書き出してください。別の端末へ移すときにも使えます。</p>
+  <div class="actions">
+    <button type="button" class="btn" id="export">ファイルに書き出す</button>
+    <button type="button" class="btn" id="import">ファイルから読み込む</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+  <p class="hint" id="backup-status" role="status"></p>
+  <div class="actions"><span class="spacer"></span><button type="button" class="btn" data-close>閉じる</button></div>
+</dialog>
+
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
