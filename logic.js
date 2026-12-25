@@ -28,14 +28,11 @@
     return toKey(Math.floor(t / 12), (t % 12) + 1);
   }
 
-  // spent・returned・net は確定した記録だけ。仮の分は pending〜 に分け、outlay は仮も含めて使った額
+  // 仮の記録も合計に入れる。画面で「仮を含む」と書けるよう、仮の件数も返す
   function total(entries) {
-    let spent = 0, returned = 0, outlay = 0, pendingNet = 0, pendingCount = 0;
-    for (const e of entries) {
-      outlay += e.spent;
-      if (e.pending) { pendingNet += e.returned - e.spent; pendingCount++; } else { spent += e.spent; returned += e.returned; }
-    }
-    return { spent, returned, net: returned - spent, count: entries.length, outlay, pendingNet, pendingCount };
+    let spent = 0, returned = 0, pendingCount = 0;
+    for (const e of entries) { spent += e.spent; returned += e.returned; if (e.pending) pendingCount++; }
+    return { spent, returned, net: returned - spent, count: entries.length, pendingCount };
   }
 
   const inPeriod = (entries, prefix) => entries.filter((e) => e.date.startsWith(prefix));

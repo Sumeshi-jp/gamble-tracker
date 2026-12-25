@@ -13,8 +13,8 @@
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=9">
-<script src="theme.js?v=9"></script>
+<link rel="stylesheet" href="style.css?v=10">
+<script src="theme.js?v=10"></script>
 </head>
 <body>
 <a class="skip" href="#main">本文へ移動</a>
@@ -79,13 +79,13 @@
         <h2 class="eyebrow">上限と通算</h2>
         <div class="budget" id="budget"></div>
         <dl class="lines">
-          <div><dt>この月の回収率</dt><dd id="rate"></dd></div>
-          <div><dt>全期間の収支</dt><dd id="all-net"></dd></div>
+          <div><dt id="rate-label"></dt><dd id="rate"></dd></div>
+          <div><dt id="all-label"></dt><dd id="all-net"></dd></div>
         </dl>
       </section>
       <section class="wide" id="pending" hidden>
         <h2 class="eyebrow">仮収支<span class="aside" id="pending-sum"></span></h2>
-        <p class="hint">全期間の、相場がまだ決まっていない記録です。金額が決まったら「確定」を押してください。</p>
+        <p class="hint">全期間の、相場がまだ決まっていない記録です。見込み額で収支に入っています。金額が決まったら「確定」を押してください。</p>
         <div id="pending-list"></div>
       </section>
       <section class="wide">
@@ -217,7 +217,7 @@
   </div>
 </dialog>
 
-<script src="logic.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="logic.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

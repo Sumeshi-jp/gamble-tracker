@@ -141,14 +141,18 @@
     put('rate', percent(t));
     put('all-net', signed(all.net), tone(all.net));
     put('count', `${t.count}件`);
-    put('with-pending', t.pendingCount ? `仮${t.pendingCount}件を含めると ${signed(t.net + t.pendingNet)}` : '');
-    $('pending').hidden = !all.pendingCount;
-    put('pending-sum', `${all.pendingCount}件・見込み ${signed(all.pendingNet)}`);
-    $('pending-list').replaceChildren(rows(state.entries.filter((e) => e.pending).sort((a, b) => a.date.localeCompare(b.date)), false, true));
-    renderBudget(t.outlay, t.pendingCount);
+    const waiting = state.entries.filter((e) => e.pending).sort((a, b) => a.date.localeCompare(b.date));
+    const mark = (n) => (n ? '（仮を含む）' : '');
+    put('with-pending', t.pendingCount ? `仮${t.pendingCount}件を含む` : '');
+    put('rate-label', 'この月の回収率' + mark(t.pendingCount));
+    put('all-label', '全期間の収支' + mark(all.pendingCount));
+    $('pending').hidden = !waiting.length;
+    put('pending-sum', `${waiting.length}件・見込み ${signed(L.total(waiting).net)}`);
+    $('pending-list').replaceChildren(rows(waiting, false, true));
+    renderBudget(t.spent, t.pendingCount);
     $('list').replaceChildren(...(t.count
       ? L.byDay(entries).map((g) => el('section', { className: 'day-group' },
-        el('div', { className: 'day-head' }, el('h3', {}, dayName(g.name)), g.count === g.pendingCount ? el('span', { className: tone(g.pendingNet) }, `仮 ${signed(g.pendingNet)}`) : el('span', { className: tone(g.net) }, signed(g.net))),
+        el('div', { className: 'day-head' }, el('h3', {}, dayName(g.name)), el('span', { className: tone(g.net) }, (g.pendingCount ? '仮 ' : '') + signed(g.net))),
         rows(g.list, false)))
       : [emptyMonth()]));
   }
@@ -156,7 +160,7 @@
   // 直近6か月の小さな棒グラフ。見ている月だけ色を付ける
   function renderMini() {
     const data = L.trailing(state.entries, month).slice(-6);
-    $('mini').hidden = !data.some((r) => r.count > r.pendingCount);
+    $('mini').hidden = !data.some((r) => r.count);
     const hi = Math.max(0, ...data.map((r) => r.net)), range = hi - Math.min(0, ...data.map((r) => r.net)) || 1;
     $('mini').replaceChildren(...data.map((r) => {
       const bar = el('i', { className: tone(r.net) });
@@ -181,7 +185,7 @@
     const bar = el('div', { className: 'fill ' + b.level });
     bar.style.width = Math.min(100, b.ratio * 100) + '%';
     $('budget').replaceChildren(
-      el('p', { className: 'between' }, el('span', {}, pendingCount ? '月の上限（仮の分も含む）' : '月の上限'), el('span', {}, el('strong', {}, yen(spent)), ` / ${yen(state.budget)}`)),
+      el('p', { className: 'between' }, el('span', {}, pendingCount ? '月の上限（仮を含む）' : '月の上限'), el('span', {}, el('strong', {}, yen(spent)), ` / ${yen(state.budget)}`)),
       el('div', { className: 'track', 'aria-hidden': 'true' }, bar),
       el('p', { className: 'budget-msg ' + b.level }, ...(b.level === 'ok' ? [] : [icon(b.level === 'near' ? 'warn' : 'over')]), msg));
   }
@@ -223,9 +227,9 @@
       const t = L.total(L.inPeriod(entries, date));
       const b = el('button', {
         type: 'button', className: 'day' + (date === now() ? ' today' : ''), 'aria-pressed': String(date === day),
-        'aria-label': `${dayName(date)} ${t.count ? [`${t.count}件`, t.count > t.pendingCount && `収支${signed(t.net)}`, t.pendingCount && `仮収支${signed(t.pendingNet)}`].filter(Boolean).join(' ') : '記録なし'}`,
-      }, el('span', {}, String(d)), ...(t.count > t.pendingCount ? [el('span', { className: 'amt ' + tone(t.net) }, compact(t.net))] : []),
-      ...(t.pendingCount ? [el('span', { className: 'amt pend' }, el('span', {}, '仮'), el('span', { className: tone(t.pendingNet) }, compact(t.pendingNet)))] : []));
+        'aria-label': `${dayName(date)} ${t.count ? `${t.count}件 ${t.pendingCount ? `仮${t.pendingCount}件を含む` : ''}収支${signed(t.net)}` : '記録なし'}`,
+      }, el('span', {}, String(d)), ...(t.pendingCount ? [el('span', { className: 'pend' }, '仮')] : []),
+      ...(t.count ? [el('span', { className: 'amt ' + tone(t.net) }, compact(t.net))] : []));
       b.dataset.date = date;
       b.onclick = () => { picked = date; render(); };
       cells.push(b);
@@ -238,8 +242,8 @@
 
   function renderReport(entries) {
     const series = L.trailing(state.entries, month);
-    const count = series.reduce((s, r) => s + r.count - r.pendingCount, 0);
-    put('report-note', state.entries.some((e) => e.pending) ? 'レポートの金額は、確定した記録だけで計算しています。' : '');
+    const count = series.reduce((s, r) => s + r.count, 0);
+    put('report-note', series.some((r) => r.pendingCount) ? '仮の記録も見込み額で計算に入れています。下の表で「仮」の印がある月は、確定すると金額が変わることがあります。' : '');
     drawChart($('bars'), series, 'net', count);
     drawChart($('line'), series, 'cumulative', count);
     const scope = document.querySelector('#scope :checked').value;
@@ -250,7 +254,7 @@
         el('span', { className: 'row-num' }, el('strong', { className: tone(s.net) }, signed(s.net)), el('span', { className: 'sub' }, `${yen(s.spent)} → ${yen(s.returned)}`)))))
       : el('p', { className: 'empty' }, 'この期間の記録はまだありません。'));
     $('month-rows').replaceChildren(...[...series].reverse().map((r) => el('tr', {},
-      el('th', { scope: 'row' }, r.month.replace('-', '/')), el('td', {}, yen(r.spent)), el('td', {}, yen(r.returned)), el('td', { className: tone(r.net) }, signed(r.net)))));
+      el('th', { scope: 'row' }, r.month.replace('-', '/'), ...(r.pendingCount ? [el('span', { className: 'pend' }, '仮')] : [])), el('td', {}, yen(r.spent)), el('td', {}, yen(r.returned)), el('td', { className: tone(r.net) }, signed(r.net)))));
   }
 
   function drawChart(box, data, field, count) {
@@ -367,7 +371,7 @@
     const pending = f.status.value === 'pending';
     put('returned-label', pending ? '今の見込み額' : '戻った額');
     put('entry-net-label', pending ? 'この記録の仮収支' : 'この記録の収支');
-    put('ret-hint', pending ? '今の相場での見込みを入れます。わからなければ空欄で大丈夫です。確定するまで月の収支には入りません。' : '戻った額は、ポイント還元・売却額・手元に残したカードの相場の合計です。');
+    put('ret-hint', pending ? '今の相場での見込みを入れます。この金額で収支に入り、「仮」と表示します。空欄は0円として計算します。' : '戻った額は、ポイント還元・売却額・手元に残したカードの相場の合計です。');
     const spent = L.parseAmount(f.spent.value), returned = L.parseAmount(f.returned.value);
     const net = (returned || 0) - (spent || 0);
     const ready = (spent !== null || returned !== null) && !Number.isNaN(spent) && !Number.isNaN(returned);
@@ -376,7 +380,7 @@
     let msg = '';
     if (state.budget !== null && L.isDate(date) && !Number.isNaN(spent)) {
       const others = L.inPeriod(state.entries, date.slice(0, 8)).filter((e) => e !== editing);
-      const b = L.budgetState(L.total(others).outlay + (spent || 0), state.budget);
+      const b = L.budgetState(L.total(others).spent + (spent || 0), state.budget);
       msg = b.left < 0 ? `保存すると、${+date.slice(5, 7)}月の上限を${yen(-b.left)}超えます。` : `保存後の${+date.slice(5, 7)}月の残り：${yen(b.left)}`;
     }
     put('entry-budget', msg, msg.startsWith('保存すると') ? 'error' : 'hint');
