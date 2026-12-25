@@ -2,20 +2,41 @@
   'use strict';
   const L = globalThis.Logic;
   const KEY = 'gamble-tracker:v1';
+  const UI_KEY = 'gamble-tracker:ui';
+  const DRAFT_KEY = 'gamble-tracker:draft';
+  const DRAFT_DAYS = 7;
+  const SAVE_ERROR = '保存できませんでした。ブラウザの空き容量や設定を確認してください。';
+  const PAGES = { home: 'ホーム', calendar: 'カレンダー', report: 'レポート', settings: '設定' };
+  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
   const $ = (id) => document.getElementById(id);
 
-  const now = () => { const d = new Date(); return L.toKey(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+  let state = { budget: null, entries: [] };
+  let ui = { hidden: false, theme: 'system' };
+  let page = 'home';
+  let month = now().slice(0, 7);
+  let picked = null;
+  let editing = null;
+
+  function now() { const d = new Date(); return L.toKey(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+
+  // ---- 書式。画面に出す金額は必ずここを通し、「隠す」をまとめて効かせる ----
   const num = (n) => n.toLocaleString('ja-JP');
-  const yen = (n) => num(n) + '円';
   const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '');
-  const signed = (n) => sign(n) + yen(Math.abs(n));
+  const yen = (n) => (ui.hidden ? '¥•••••' : '¥' + num(n));
+  const signed = (n) => (ui.hidden ? '¥•••••' : sign(n) + '¥' + num(Math.abs(n)));
   const compact = (n) => {
+    if (ui.hidden) return '•••';
     const a = Math.abs(n);
     if (a >= 1e8) return sign(n) + +(a / 1e8).toFixed(1) + '億';
     if (a >= 1e4) return sign(n) + (a >= 1e6 ? num(Math.round(a / 1e4)) : +(a / 1e4).toFixed(1)) + '万';
     return sign(n) + num(a);
   };
-  const tone = (n) => (n > 0 ? 'plus' : n < 0 ? 'minus' : '');
+  const tone = (n) => (ui.hidden ? '' : n > 0 ? 'plus' : n < 0 ? 'minus' : '');
+  const percent = (t) => (t.spent ? Math.round((t.returned / t.spent) * 100) + '%' : '—');
+  const dayName = (date) => {
+    const [y, m, d] = date.split('-').map(Number);
+    return `${m}月${d}日（${WEEK[new Date(y, m - 1, d).getDay()]}）`;
+  };
 
   function el(tag, props, ...kids) {
     const e = document.createElement(tag);
@@ -31,14 +52,18 @@
     e.append(...kids);
     return e;
   }
+  const icon = (name) => svg('svg', { class: 'ic', 'aria-hidden': 'true' }, svg('use', { href: '#i-' + name }));
+  const put = (id, text, cls) => { $(id).textContent = text; if (cls !== undefined) $(id).className = cls; };
 
   // ---- 保存 ----
-  let state = { budget: null, entries: [] };
-  let month = now().slice(0, 7);
-  let day = null;
-  let editing = null;
-
-  function notice(msg) { $('notice').textContent = msg; $('notice').hidden = !msg; }
+  function notice(msg) { put('notice', msg); $('notice').hidden = !msg; }
+  let toastTimer;
+  function toast(msg) {
+    put('toast', msg);
+    $('toast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3000);
+  }
 
   function load() {
     let raw = null;
@@ -53,118 +78,159 @@
       notice('保存データを読み込めませんでした。バックアップがあれば、設定から読み込んでください。');
     }
   }
-
+  function loadUi() {
+    try {
+      const u = JSON.parse(localStorage.getItem(UI_KEY)) || {};
+      ui = { hidden: u.hidden === true, theme: ['light', 'dark'].includes(u.theme) ? u.theme : 'system' };
+    } catch (e) { /* 読めなければ初期値のまま */ }
+  }
   function save(next) {
     try { localStorage.setItem(KEY, L.serialize(next)); } catch (err) { return false; }
     state = next;
     render();
     return true;
   }
-  const SAVE_ERROR = '保存できませんでした。ブラウザの空き容量や設定を確認してください。';
+  function setUi(change) {
+    ui = { ...ui, ...change };
+    try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) { /* この表示の間だけ有効 */ }
+    render();
+  }
 
   // ---- 表示 ----
-  function render() {
+  const darkMedia = matchMedia('(prefers-color-scheme: dark)');
+  const isDark = () => ui.theme === 'dark' || (ui.theme === 'system' && darkMedia.matches);
+
+  function renderChrome() {
+    if (ui.theme === 'system') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = ui.theme;
+    document.querySelector('meta[name="theme-color"]').content = isDark() ? '#141311' : '#faf9f7';
+    const setIcon = (id, name, label) => {
+      $(id).querySelector('use').setAttribute('href', '#i-' + name);
+      $(id).setAttribute('aria-label', label);
+      $(id).title = label;
+    };
+    setIcon('theme-toggle', isDark() ? 'sun' : 'moon', isDark() ? 'ライトモードにする' : 'ダークモードにする');
+    setIcon('hide-toggle', ui.hidden ? 'eye-off' : 'eye', ui.hidden ? '金額を表示する' : '金額を隠す');
+    document.querySelector(`#theme [value="${ui.theme}"]`).checked = true;
+    put('page-title', PAGES[page]);
+    document.title = `${PAGES[page]}｜オリパ収支帳`;
+    $('months').hidden = page === 'settings';
+    for (const p of document.querySelectorAll('[data-page]')) p.hidden = p.dataset.page !== page;
+    for (const a of document.querySelectorAll('[data-nav]')) {
+      if (a.dataset.nav === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
     const [y, m] = month.split('-').map(Number);
+    put('month-title', `${y}年${m}月`);
+    $('today').hidden = month === now().slice(0, 7);
+  }
+
+  function render() {
+    renderChrome();
     const entries = L.inPeriod(state.entries, month + '-');
-    const t = L.total(entries);
-    const all = L.total(state.entries);
-    $('month-title').textContent = `${y}年${m}月`;
-    $('net').textContent = signed(t.net);
-    $('net').className = tone(t.net);
-    $('spent').textContent = yen(t.spent);
-    $('returned').textContent = yen(t.returned);
-    $('rate').textContent = t.spent ? Math.round((t.returned / t.spent) * 100) + '%' : '—';
-    $('all-net').textContent = signed(all.net);
-    $('all-net').className = tone(all.net);
+    if (page === 'home') renderHome(entries);
+    if (page === 'calendar') renderCalendar(entries);
+    if (page === 'report') renderReport(entries);
+  }
+
+  function renderHome(entries) {
+    const t = L.total(entries), all = L.total(state.entries);
+    put('net', signed(t.net), 'net figure ' + tone(t.net));
+    put('returned', yen(t.returned));
+    put('spent', yen(t.spent));
+    put('rate', percent(t));
+    put('all-net', signed(all.net), tone(all.net));
+    put('count', `${t.count}件`);
     renderBudget(t.spent);
-    renderCalendar(y, m);
-    renderList(entries, m);
-    renderYear(y);
+    $('list').replaceChildren(...(t.count
+      ? L.byDay(entries).map((g) => el('section', { className: 'day-group' },
+        el('div', { className: 'day-head' }, el('h3', {}, dayName(g.name)), el('span', { className: tone(g.net) }, signed(g.net))),
+        rows(g.list, false)))
+      : [emptyMonth()]));
+  }
+
+  function emptyMonth() {
+    const b = el('button', { type: 'button', className: 'btn' }, icon('plus'), 'オリパを記録');
+    b.onclick = () => openEntry(null, defaultDate());
+    return el('div', { className: 'empty' }, el('p', {}, 'この月の明細はまだありません。'), b);
   }
 
   function renderBudget(spent) {
-    const box = $('budget');
     const b = L.budgetState(spent, state.budget);
-    if (!b) {
-      const btn = el('button', { type: 'button', className: 'btn small', textContent: '月の上限を決める' });
-      btn.onclick = openSettings;
-      return box.replaceChildren(btn);
-    }
-    const msg = { ok: `あと${yen(b.left)}`, near: `⚠ 上限が近づいています。あと${yen(b.left)}`, over: `✕ 上限を${yen(-b.left)}超えています` }[b.level];
+    if (!b) return $('budget').replaceChildren(el('a', { href: '#/settings', className: 'btn' }, '月の上限を決める'));
+    const msg = { ok: `残り ${yen(b.left)}`, near: `上限が近づいています。残り ${yen(b.left)}`, over: `${yen(-b.left)} 超過` }[b.level];
     const bar = el('div', { className: 'fill ' + b.level });
     bar.style.width = Math.min(100, b.ratio * 100) + '%';
-    box.replaceChildren(
-      el('div', { className: 'budget-text' }, el('span', {}, `上限 ${yen(state.budget)}`), el('strong', {}, msg)),
-      el('div', { className: 'track', 'aria-hidden': 'true' }, bar));
+    $('budget').replaceChildren(
+      el('p', { className: 'between' }, el('span', {}, '月の上限'), el('span', {}, el('strong', {}, yen(spent)), ` / ${yen(state.budget)}`)),
+      el('div', { className: 'track', 'aria-hidden': 'true' }, bar),
+      el('p', { className: 'budget-msg ' + b.level }, ...(b.level === 'ok' ? [] : [icon(b.level === 'near' ? 'warn' : 'over')]), msg));
   }
 
-  function renderCalendar(y, m) {
-    const focused = document.activeElement?.dataset?.date;
-    const first = new Date(y, m - 1, 1).getDay();
-    const days = new Date(y, m, 0).getDate();
-    const cells = ['日', '月', '火', '水', '木', '金', '土'].map((w) => el('span', { className: 'dow', 'aria-hidden': 'true' }, w));
-    for (let i = 0; i < first; i++) cells.push(el('span'));
-    for (let d = 1; d <= days; d++) {
-      const date = L.toKey(y, m, d);
-      const t = L.total(L.inPeriod(state.entries, date));
-      const b = el('button', {
-        type: 'button', className: 'day ' + (t.count ? tone(t.net) || 'even' : '') + (date === now() ? ' today' : ''),
-        'aria-pressed': String(date === day),
-        'aria-label': `${m}月${d}日 ${t.count ? `${t.count}件 収支${signed(t.net)}` : '記録なし'}`,
-      }, el('span', {}, String(d)), el('span', { className: 'amt' }, t.count ? compact(t.net) || '0' : ''));
-      b.dataset.date = date;
-      b.onclick = () => { day = day === date ? null : date; render(); };
-      cells.push(b);
-    }
-    $('calendar').replaceChildren(...cells);
-    if (focused) $('calendar').querySelector(`[data-date="${focused}"]`)?.focus();
-  }
-
-  function renderList(entries, m) {
-    $('list-h').textContent = day ? `${m}月${+day.slice(8)}日の記録` : `${m}月の記録`;
-    $('clear-day').hidden = !day;
-    const shown = entries.filter((e) => !day || e.date === day)
-      .map((e, i) => [e, i]).sort(([a, i], [b, j]) => b.date.localeCompare(a.date) || j - i).map(([e]) => e);
-    if (!shown.length) {
-      const btn = el('button', { type: 'button', className: 'btn', textContent: '記録を追加' });
-      btn.onclick = () => openEntry(null);
-      return $('list').replaceChildren(el('li', { className: 'empty' }, el('p', {}, 'まだ記録がありません。'), btn));
-    }
-    $('list').replaceChildren(...shown.map((e) => {
+  function rows(list, showEmpty) {
+    if (!list.length && showEmpty) return el('p', { className: 'empty' }, 'この日の明細はありません。');
+    return el('ul', { className: 'list' }, ...list.map((e) => {
       const net = e.returned - e.spent;
       const b = el('button', { type: 'button', className: 'row' },
         el('span', { className: 'row-main' },
-          el('span', { className: 'row-name' }, e.pack || e.shop || '名前なし'),
-          el('span', { className: 'row-sub' }, [`${+e.date.slice(5, 7)}/${+e.date.slice(8)}`, e.pack && e.shop, e.memo].filter(Boolean).join('・'))),
+          el('span', { title: e.pack || e.shop }, e.pack || e.shop || '名前なし'),
+          el('span', { className: 'sub' }, [e.pack && e.shop, e.memo].filter(Boolean).join('・'))),
         el('span', { className: 'row-num' },
           el('strong', { className: tone(net) }, signed(net)),
-          el('span', { className: 'row-sub' }, `${num(e.spent)} → ${num(e.returned)}`)));
+          el('span', { className: 'sub' }, `${yen(e.spent)} → ${yen(e.returned)}`)));
       b.onclick = () => openEntry(e);
       return el('li', {}, b);
     }));
   }
 
-  function renderYear(y) {
-    const rows = L.yearly(state.entries, y);
-    const sum = L.total(L.inPeriod(state.entries, y + '-'));
-    $('year-h').textContent = `${y}年の推移`;
-    const cell = (n) => el('td', { className: tone(n) }, sign(n) + num(Math.abs(n)));
-    $('year-rows').replaceChildren(...rows.map((r) => el('tr', {},
-      el('th', { scope: 'row' }, r.month + '月'), el('td', {}, num(r.spent)), el('td', {}, num(r.returned)), cell(r.net), cell(r.cumulative))));
-    $('year-foot').replaceChildren(el('tr', {},
-      el('th', { scope: 'row' }, '合計'), el('td', {}, num(sum.spent)), el('td', {}, num(sum.returned)), cell(sum.net), el('td')));
-    // 累計の線は、今月か最後の記録がある月までで止める
-    const [cy, cm] = now().split('-').map(Number);
-    const last = rows.reduce((a, r) => (r.count ? r.month : a), 0);
-    const until = y < cy ? 12 : Math.max(last, y === cy ? cm : 0);
-    drawChart($('bars'), rows, 'net', 'bar', sum.count);
-    drawChart($('line'), rows.slice(0, until), 'cumulative', 'line', sum.count);
+  // 表示中の月に無い日が選ばれていたら、今日（今月なら）か1日にする
+  const selectedDay = () => (picked?.startsWith(month) ? picked : now().startsWith(month) ? now() : month + '-01');
+
+  // 新しい記録の日付：カレンダーでは選択中の日、過去や先の月を見ているときはその月の1日
+  const defaultDate = () => (page === 'calendar' ? selectedDay() : month !== now().slice(0, 7) && page !== 'settings' ? month + '-01' : undefined);
+
+  function renderCalendar(entries) {
+    const [y, m] = month.split('-').map(Number);
+    const day = selectedDay();
+    const focused = document.activeElement?.dataset?.date;
+    const cells = WEEK.map((w) => el('span', { className: 'dow', 'aria-hidden': 'true' }, w));
+    for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(el('span'));
+    for (let d = 1, n = new Date(y, m, 0).getDate(); d <= n; d++) {
+      const date = L.toKey(y, m, d);
+      const t = L.total(L.inPeriod(entries, date));
+      const b = el('button', {
+        type: 'button', className: 'day' + (date === now() ? ' today' : ''), 'aria-pressed': String(date === day),
+        'aria-label': `${dayName(date)} ${t.count ? `${t.count}件 収支${signed(t.net)}` : '記録なし'}`,
+      }, el('span', {}, String(d)), el('span', { className: 'amt ' + tone(t.net) }, t.count ? compact(t.net) : ''));
+      b.dataset.date = date;
+      b.onclick = () => { picked = date; render(); };
+      cells.push(b);
+    }
+    $('calendar').replaceChildren(...cells);
+    if (focused) $('calendar').querySelector(`[data-date="${focused}"]`)?.focus();
+    put('day-title', dayName(day));
+    $('day-list').replaceChildren(rows(entries.filter((e) => e.date === day).reverse(), true));
   }
 
-  function drawChart(box, rows, field, kind, count) {
-    if (!count) return box.replaceChildren(el('p', { className: 'empty' }, 'この年の記録を付けるとグラフが出ます。'));
-    const W = Math.max(260, box.clientWidth), H = 220, left = 52, right = 14, top = 14, bottom = 26;
-    const values = rows.map((r) => r[field]);
+  function renderReport(entries) {
+    const series = L.trailing(state.entries, month);
+    const count = series.reduce((s, r) => s + r.count, 0);
+    drawChart($('bars'), series, 'net', count);
+    drawChart($('line'), series, 'cumulative', count);
+    const scope = document.querySelector('#scope :checked').value;
+    const shops = L.byShop(scope === 'all' ? state.entries : entries);
+    $('shops-report').replaceChildren(shops.length
+      ? el('ul', { className: 'list' }, ...shops.map((s) => el('li', { className: 'row' },
+        el('span', { className: 'row-main' }, el('span', { title: s.name }, s.name || '未入力'), el('span', { className: 'sub' }, `${s.count}件・回収率 ${percent(s)}`)),
+        el('span', { className: 'row-num' }, el('strong', { className: tone(s.net) }, signed(s.net)), el('span', { className: 'sub' }, `${yen(s.spent)} → ${yen(s.returned)}`)))))
+      : el('p', { className: 'empty' }, 'この期間の記録はまだありません。'));
+    $('month-rows').replaceChildren(...[...series].reverse().map((r) => el('tr', {},
+      el('th', { scope: 'row' }, r.month.replace('-', '/')), el('td', {}, yen(r.spent)), el('td', {}, yen(r.returned)), el('td', { className: tone(r.net) }, signed(r.net)))));
+  }
+
+  function drawChart(box, data, field, count) {
+    if (!count) return box.replaceChildren(el('p', { className: 'empty' }, '記録を付けるとグラフが出ます。'));
+    const W = Math.max(260, box.clientWidth), H = 220, left = 48, right = 6, top = 14, bottom = 26;
+    const values = data.map((r) => r[field]);
     const tk = L.ticks(Math.min(...values), Math.max(...values));
     const lo = tk[0], hi = tk[tk.length - 1];
     const Y = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
@@ -173,35 +239,34 @@
     const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, 'aria-hidden': 'true' });
     for (const v of tk) {
       s.append(svg('line', { x1: left, x2: W - right, y1: Y(v), y2: Y(v), class: v === 0 ? 'base' : 'grid' }),
-        svg('text', { x: left - 8, y: Y(v) + 4, 'text-anchor': 'end' }, compact(v) || '0'));
+        svg('text', { x: left - 8, y: Y(v) + 4, 'text-anchor': 'end' }, compact(v)));
     }
-    for (let i = 0; i < 12; i++) s.append(svg('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, String(i + 1)));
+    data.forEach((r, i) => s.append(svg('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, String(+r.month.slice(5)))));
     const cursor = svg('line', { y1: top, y2: H - bottom, class: 'cursor', visibility: 'hidden' });
     s.append(cursor);
-    if (kind === 'bar') {
-      const w = Math.min(24, band * 0.62);
-      rows.forEach((r, i) => {
+    if (field === 'net') {
+      const w = Math.min(18, band * 0.62);
+      data.forEach((r, i) => {
         if (!r.net) return;
         const x = X(i) - w / 2, y0 = Y(0), y1 = Y(r.net), dir = r.net > 0 ? 1 : -1;
         const q = Math.min(4, Math.abs(y0 - y1), w / 2);
         s.append(svg('path', {
-          class: tone(r.net),
+          class: r.net > 0 ? 'plus' : 'minus',
           d: `M${x} ${y0}V${y1 + dir * q}Q${x} ${y1} ${x + q} ${y1}H${x + w - q}Q${x + w} ${y1} ${x + w} ${y1 + dir * q}V${y0}Z`,
         }));
       });
     } else {
-      s.append(svg('polyline', { class: 'series', points: rows.map((r, i) => `${X(i)},${Y(r.cumulative)}`).join(' ') }));
-      const i = rows.length - 1;
-      s.append(svg('circle', { class: 'dot', r: 5, cx: X(i), cy: Y(rows[i].cumulative) }));
+      s.append(svg('polyline', { class: 'series', points: data.map((r, i) => `${X(i)},${Y(r.cumulative)}`).join(' ') }),
+        svg('circle', { class: 'dot', r: 5, cx: X(11), cy: Y(data[11].cumulative) }));
     }
     const tip = el('div', { className: 'tip', hidden: true });
     const hide = () => { tip.hidden = true; cursor.setAttribute('visibility', 'hidden'); };
     const move = (ev) => {
       const i = Math.floor((ev.clientX - s.getBoundingClientRect().left - left) / band);
-      const r = rows[i];
+      const r = data[i];
       if (!r) return hide();
       cursor.setAttribute('x1', X(i)); cursor.setAttribute('x2', X(i)); cursor.setAttribute('visibility', 'visible');
-      tip.replaceChildren(el('span', {}, r.month + '月'), el('strong', {}, signed(r[field])));
+      tip.replaceChildren(el('span', {}, r.month.replace('-', '/')), el('strong', {}, signed(r[field])));
       tip.hidden = false;
       tip.style.left = Math.min(W - tip.offsetWidth, Math.max(0, X(i) - tip.offsetWidth / 2)) + 'px';
     };
@@ -211,118 +276,185 @@
     box.replaceChildren(s, tip);
   }
 
+  // ---- 金額欄：入力中は打った文字のまま、離れたらカンマ区切りにする ----
+  for (const input of document.querySelectorAll('.yen input')) {
+    input.addEventListener('blur', () => {
+      const n = L.parseAmount(input.value);
+      if (n !== null && !Number.isNaN(n)) input.value = num(n);
+    });
+  }
+
+  // ---- 下書き：シートやアプリを閉じても入力途中の内容を残す ----
+  const FIELDS = ['date', 'shop', 'pack', 'spent', 'returned', 'memo'];
+  function loadDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY));
+      if (d && Date.now() - d.savedAt < DRAFT_DAYS * 864e5 && FIELDS.every((k) => typeof d[k] === 'string')) return d;
+    } catch (e) { /* 読めない下書きは使わない */ }
+    return null;
+  }
+  function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* 何もしない */ } }
+  function saveDraft() {
+    if (editing) return;
+    const d = Object.fromEntries(FIELDS.map((k) => [k, f[k].value]));
+    if (!FIELDS.some((k) => k !== 'date' && d[k].trim())) return clearDraft();
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...d, savedAt: Date.now() })); } catch (e) { /* 残せなくても入力は続ける */ }
+  }
+
   // ---- 記録の入力 ----
   const form = $('entry-form');
   const f = form.elements;
 
-  function openEntry(entry) {
+  function openEntry(entry, date) {
     editing = entry;
-    $('entry-h').textContent = entry ? '記録を編集' : 'オリパを記録';
+    const draft = entry ? null : loadDraft();
+    put('entry-h', entry ? '記録を編集' : 'オリパを記録');
+    put('submit', entry ? '保存' : '追加');
     $('delete').hidden = !entry;
-    $('entry-error').textContent = '';
-    const today = now();
-    const date = day || (month === today.slice(0, 7) ? today : month + '-01');
-    const v = entry || { date, shop: '', pack: '', spent: '', returned: '', memo: '' };
-    for (const k of ['date', 'shop', 'pack', 'spent', 'returned', 'memo']) f[k].value = v[k];
-    $('shops').replaceChildren(...[...new Set(state.entries.map((e) => e.shop).filter(Boolean))].map((s) => el('option', { value: s })));
-    entryBudget();
+    fill(entry ? { ...entry, spent: num(entry.spent), returned: num(entry.returned) } : { ...draft, date: date || draft?.date || now() });
+    $('draft').hidden = !draft;
+    const recent = [...new Set([...state.entries].reverse().map((e) => e.shop).filter(Boolean))].slice(0, 6);
+    $('chips').replaceChildren(...recent.map((s) => {
+      const b = el('button', { type: 'button' }, s);
+      b.onclick = () => { f.shop.value = s; markChip(); saveDraft(); };
+      return b;
+    }));
+    markChip();
     $('entry').showModal();
+    form.querySelector('.fields').scrollTop = 0;
   }
+  const markChip = () => { for (const b of $('chips').children) b.setAttribute('aria-pressed', String(b.textContent === f.shop.value.trim())); };
+  function clearErrors() {
+    for (const id of ['amount-error', 'date-error', 'entry-error']) put(id, '');
+    for (const k of FIELDS) f[k].removeAttribute('aria-invalid');
+  }
+  function fill(v) {
+    for (const k of FIELDS) f[k].value = v[k] ?? '';
+    clearErrors();
+    preview();
+  }
+  $('discard').onclick = () => { clearDraft(); fill({ date: now() }); $('draft').hidden = true; f.spent.focus(); };
 
-  function entryBudget() {
-    const spent = L.parseAmount(f.spent.value);
+  // 保存する前に、この記録の収支と上限への影響を見せる
+  function preview() {
+    const spent = L.parseAmount(f.spent.value), returned = L.parseAmount(f.returned.value);
+    const net = (returned || 0) - (spent || 0);
+    const ready = (spent !== null || returned !== null) && !Number.isNaN(spent) && !Number.isNaN(returned);
+    put('entry-net', ready ? signed(net) : '—', ready ? tone(net) : '');
     const date = f.date.value;
     let msg = '';
     if (state.budget !== null && L.isDate(date) && !Number.isNaN(spent)) {
       const others = L.inPeriod(state.entries, date.slice(0, 8)).filter((e) => e !== editing);
       const b = L.budgetState(L.total(others).spent + (spent || 0), state.budget);
-      msg = b.left < 0 ? `✕ 保存すると、${+date.slice(5, 7)}月の上限を${yen(-b.left)}超えます。` : `保存後の${+date.slice(5, 7)}月の残り：${yen(b.left)}`;
+      msg = b.left < 0 ? `保存すると、${+date.slice(5, 7)}月の上限を${yen(-b.left)}超えます。` : `保存後の${+date.slice(5, 7)}月の残り：${yen(b.left)}`;
     }
-    $('entry-budget').textContent = msg;
+    put('entry-budget', msg, msg.startsWith('保存すると') ? 'error' : 'hint');
   }
-  form.addEventListener('input', entryBudget);
+  form.addEventListener('input', () => { clearErrors(); preview(); markChip(); saveDraft(); });
 
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const fail = (msg, input) => { $('entry-error').textContent = msg; input?.focus(); };
+    clearErrors();
+    const fail = (msg, input) => {
+      put(!input ? 'entry-error' : input === f.date ? 'date-error' : 'amount-error', msg);
+      input?.setAttribute('aria-invalid', 'true');
+      input?.focus();
+    };
     const date = f.date.value;
-    if (!L.isDate(date)) return fail('日付を入れてください。', f.date);
     const spent = L.parseAmount(f.spent.value), returned = L.parseAmount(f.returned.value);
     if (Number.isNaN(spent)) return fail('使った額は、10億円未満の整数で入れてください。', f.spent);
     if (Number.isNaN(returned)) return fail('戻った額は、10億円未満の整数で入れてください。', f.returned);
     if (!spent && !returned) return fail('使った額か戻った額を入れてください。', f.spent);
+    if (!L.isDate(date)) return fail('日付を入れてください。', f.date);
     const id = editing?.id || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
     const entry = { id, date, shop: f.shop.value.trim(), pack: f.pack.value.trim(), spent: spent || 0, returned: returned || 0, memo: f.memo.value.trim() };
     const entries = editing ? state.entries.map((e) => (e.id === id ? entry : e)) : [...state.entries, entry];
-    const before = [month, day];
+    const before = [month, picked];
     month = date.slice(0, 7);
-    if (day && day !== date) day = null;
-    if (!save({ ...state, entries })) { [month, day] = before; return fail(SAVE_ERROR); }
+    picked = date;
+    if (!save({ ...state, entries })) { [month, picked] = before; return fail(SAVE_ERROR); }
+    if (!editing) clearDraft();
     $('entry').close();
+    toast(editing ? '保存しました' : '追加しました');
   });
 
   $('delete').onclick = () => {
-    $('confirm-p').textContent = `${editing.date.replaceAll('-', '/')} ${editing.pack || editing.shop || '名前なし'}（${signed(editing.returned - editing.spent)}）。元に戻せません。`;
+    put('confirm-p', `${dayName(editing.date)} ${editing.pack || editing.shop || '名前なし'}（${signed(editing.returned - editing.spent)}）。元に戻せません。`);
     $('confirm').showModal();
   };
   $('confirm-delete').onclick = () => {
     $('confirm').close();
-    if (!save({ ...state, entries: state.entries.filter((e) => e.id !== editing.id) })) { $('entry-error').textContent = SAVE_ERROR; return; }
+    if (!save({ ...state, entries: state.entries.filter((e) => e.id !== editing.id) })) return put('entry-error', SAVE_ERROR);
     $('entry').close();
+    toast('削除しました');
   };
 
   // ---- 設定 ----
   const bf = $('budget-form');
-  function openSettings() {
-    bf.elements.budget.value = state.budget ?? '';
-    $('budget-error').textContent = '';
-    $('backup-status').textContent = '';
-    $('settings').showModal();
-  }
+  const showBudget = () => { bf.elements.budget.value = state.budget === null ? '' : num(state.budget); put('budget-error', ''); };
   bf.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const budget = L.parseAmount(bf.elements.budget.value);
-    if (Number.isNaN(budget)) { $('budget-error').textContent = '上限は、10億円未満の整数で入れてください。'; return; }
-    if (!save({ ...state, budget })) { $('budget-error').textContent = SAVE_ERROR; return; }
-    $('settings').close();
+    if (Number.isNaN(budget)) return put('budget-error', '上限は、10億円未満の整数で入れてください。');
+    if (!save({ ...state, budget })) return put('budget-error', SAVE_ERROR);
+    showBudget();
+    toast(budget === null ? '上限をなしにしました' : '上限を保存しました');
   });
+  $('theme').addEventListener('change', (ev) => setUi({ theme: ev.target.value }));
 
   $('export').onclick = () => {
     const url = URL.createObjectURL(new Blob([L.serialize(state)], { type: 'application/json' }));
     el('a', { href: url, download: `oripa-ledger-${now()}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    $('backup-status').textContent = `${state.entries.length}件を書き出しました。`;
+    put('backup-status', `${state.entries.length}件を書き出しました。`);
   };
   $('import').onclick = () => $('file').click();
   $('file').onchange = async () => {
     const file = $('file').files[0];
-    $('file').value = '';
     if (!file) return;
     let incoming;
     try { incoming = L.parseData(await file.text()); } catch (err) {
-      $('backup-status').textContent = '読み込めませんでした。このアプリで書き出したファイルを選んでください。';
-      return;
-    }
-    if (!save(L.merge(state, incoming))) { $('backup-status').textContent = SAVE_ERROR; return; }
+      return put('backup-status', '読み込めませんでした。このアプリで書き出したファイルを選んでください。');
+    } finally { $('file').value = ''; }
+    if (!save(L.merge(state, incoming))) return put('backup-status', SAVE_ERROR);
     notice('');
-    bf.elements.budget.value = state.budget ?? '';
-    $('backup-status').textContent = `${incoming.entries.length}件を読み込みました。元の記録も残しています。`;
+    showBudget();
+    put('backup-status', `${incoming.entries.length}件を読み込みました。元の記録も残しています。`);
   };
 
   // ---- 操作 ----
-  const go = (ym) => { month = ym; day = null; render(); };
+  let started = false;
+  function route() {
+    if (location.hash === '#main') return;
+    const next = location.hash.replace(/^#\/?/, '') || 'home';
+    page = PAGES[next] ? next : 'home';
+    if (page === 'settings') { showBudget(); put('backup-status', ''); }
+    render();
+    scrollTo(0, 0);
+    // 画面が変わったことを読み上げにも伝える（最初の表示では動かさない）
+    if (started) $('page-title').focus({ preventScroll: true });
+    started = true;
+  }
+  addEventListener('hashchange', route);
+  const go = (ym) => { month = ym; render(); };
   $('prev').onclick = () => go(L.shiftMonth(month, -1));
   $('next').onclick = () => go(L.shiftMonth(month, 1));
   $('today').onclick = () => go(now().slice(0, 7));
-  $('clear-day').onclick = () => { day = null; render(); };
-  $('add').onclick = () => openEntry(null);
-  $('open-settings').onclick = openSettings;
+  $('scope').addEventListener('change', render);
+  $('hide-toggle').onclick = () => setUi({ hidden: !ui.hidden });
+  $('theme-toggle').onclick = () => setUi({ theme: isDark() ? 'light' : 'dark' });
+  $('add-day').onclick = () => openEntry(null, selectedDay());
+  for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => openEntry(null, defaultDate());
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+  // 新規入力は下書きが残るので、背景を押しても閉じられる。編集中は誤って消さないよう閉じない
+  $('entry').addEventListener('click', (ev) => { if (ev.target === $('entry') && !editing) $('entry').close(); });
+  darkMedia.addEventListener('change', render);
   // 別のタブで更新されたら読み直す
-  addEventListener('storage', (ev) => { if (ev.key === KEY || ev.key === null) { load(); render(); } });
+  addEventListener('storage', (ev) => { if (ev.key === KEY || ev.key === UI_KEY || ev.key === null) { load(); loadUi(); render(); } });
   let width = innerWidth;
-  addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; renderYear(+month.slice(0, 4)); } });
+  addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; if (page === 'report') render(); } });
 
   load();
-  render();
+  loadUi();
+  route();
 })();

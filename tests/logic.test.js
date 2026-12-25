@@ -12,9 +12,16 @@ test('月の移動は年をまたぐ', () => {
   assert.equal(L.shiftMonth('2026-12', 1), '2027-01');
   assert.equal(L.shiftMonth('2026-01', -1), '2025-12');
 });
-test('月別集計と累計', () => {
-  const r = L.yearly([e('a', '2026-01-31', 1000, 0), e('b', '2026-03-01', 500, 2000), e('c', '2025-12-31', 9, 0)], 2026);
-  assert.deepEqual(r.slice(0, 3).map((x) => [x.net, x.cumulative]), [[-1000, -1000], [0, -1000], [1500, 500]]);
+test('12か月の集計と累計', () => {
+  const r = L.trailing([e('a', '2026-01-31', 1000, 0), e('b', '2026-03-01', 500, 2000), e('c', '2025-03-31', 9, 0)], '2026-03');
+  assert.equal(r.length, 12);
+  assert.equal(r[0].month, '2025-04');
+  assert.deepEqual(r.slice(-3).map((x) => [x.net, x.cumulative]), [[-1000, -1000], [0, -1000], [1500, 500]]);
+});
+test('店別は使った額の多い順、日別は新しい順', () => {
+  const x = [{ ...e('a', '2026-01-01', 100, 0), shop: 'A' }, { ...e('b', '2026-01-02', 300, 50), shop: 'B' }, { ...e('c', '2026-01-02', 50, 0), shop: 'A' }];
+  assert.deepEqual(L.byShop(x).map((g) => [g.name, g.net]), [['B', -250], ['A', -150]]);
+  assert.deepEqual(L.byDay(x).map((g) => [g.name, g.list.map((i) => i.id)]), [['2026-01-02', ['c', 'b']], ['2026-01-01', ['a']]]);
 });
 test('上限の判定', () => {
   assert.equal(L.budgetState(1, null), null);

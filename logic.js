@@ -36,14 +36,26 @@
 
   const inPeriod = (entries, prefix) => entries.filter((e) => e.date.startsWith(prefix));
 
-  function yearly(entries, year) {
+  // end の月までの12か月。累計はこの12か月の中で数える
+  function trailing(entries, end) {
     let cumulative = 0;
     return Array.from({ length: 12 }, (_, i) => {
-      const t = total(inPeriod(entries, toKey(year, i + 1) + '-'));
+      const month = shiftMonth(end, i - 11);
+      const t = total(inPeriod(entries, month + '-'));
       cumulative += t.net;
-      return { month: i + 1, ...t, cumulative };
+      return { month, ...t, cumulative };
     });
   }
+
+  function groupBy(entries, key) {
+    const map = new Map();
+    for (const e of entries) map.set(e[key], [...(map.get(e[key]) || []), e]);
+    return [...map].map(([name, list]) => ({ name, list, ...total(list) }));
+  }
+  // 使った額の多い順
+  const byShop = (entries) => groupBy(entries, 'shop').sort((a, b) => b.spent - a.spent);
+  // 新しい日が先。同じ日の中では後から入れたものが先
+  const byDay = (entries) => groupBy([...entries].reverse(), 'date').sort((a, b) => b.name.localeCompare(a.name));
 
   function budgetState(spent, budget) {
     if (budget === null) return null;
@@ -88,7 +100,7 @@
     return { budget: current.budget ?? incoming.budget, entries: [...map.values()] };
   }
 
-  const api = { parseAmount, isDate, toKey, shiftMonth, total, inPeriod, yearly, budgetState, ticks, parseData, serialize, merge };
+  const api = { parseAmount, isDate, toKey, shiftMonth, total, inPeriod, trailing, byShop, byDay, budgetState, ticks, parseData, serialize, merge };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Logic = api;
 })(globalThis);
