@@ -6,15 +6,15 @@
 <!-- 外部への通信を禁止し、収支データが端末の外に出ないようにする -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="オリパで使った額と戻った額を記録する収支帳。データはブラウザの中だけに保存されます。">
-<meta name="theme-color" content="#faf9f7">
+<meta name="theme-color" content="#d9dedc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="オリパ収支帳">
 <title>オリパ収支帳</title>
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=3">
-<script src="theme.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=5">
+<script src="theme.js?v=4"></script>
 </head>
 <body>
 <a class="skip" href="#main">本文へ移動</a>
@@ -58,22 +58,21 @@
   <main class="wrap" id="main" tabindex="-1">
     <p class="notice" id="notice" role="alert" hidden></p>
 
+    <p class="shop">オリパ収支帳</p>
     <div class="months" id="months">
       <button type="button" class="round" id="prev" aria-label="前の月"><svg class="ic"><use href="#i-prev"/></svg></button>
-      <div><h2 class="figure" id="month-title" aria-live="polite"></h2><button type="button" class="btn small" id="today">今月</button></div>
+      <div><h2 id="month-title" aria-live="polite"></h2><button type="button" class="btn small" id="today">今月</button></div>
       <button type="button" class="round" id="next" aria-label="次の月"><svg class="ic"><use href="#i-next"/></svg></button>
     </div>
 
     <div class="cols" data-page="home">
       <section>
         <h2 class="eyebrow">月の収支</h2>
-        <div class="pearl">
-          <p class="net figure" id="net"></p>
-          <dl class="figures">
-            <div><dt>戻った額</dt><dd class="figure plus" id="returned"></dd></div>
-            <div><dt>使った額</dt><dd class="figure minus" id="spent"></dd></div>
-          </dl>
-        </div>
+        <dl class="lines">
+          <div><dt>使った額</dt><dd id="spent"></dd></div>
+          <div><dt>戻った額</dt><dd id="returned"></dd></div>
+        </dl>
+        <p class="sum"><span>合計</span><strong class="net" id="net"></strong></p>
       </section>
       <section>
         <h2 class="eyebrow">上限と通算</h2>
@@ -83,13 +82,14 @@
           <div><dt>全期間の収支</dt><dd id="all-net"></dd></div>
         </dl>
       </section>
-      <section class="wide">
+      <section>
         <h2 class="eyebrow">明細<span class="aside" id="count"></span></h2>
         <div id="list"></div>
       </section>
+      <div class="barcode" aria-hidden="true"></div>
     </div>
 
-    <div class="cols cal-cols" data-page="calendar" hidden>
+    <div class="cols" data-page="calendar" hidden>
       <div class="cal" id="calendar"></div>
       <section>
         <h2 class="eyebrow" id="day-title"></h2>
@@ -207,7 +207,7 @@
   </div>
 </dialog>
 
-<script src="logic.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="logic.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

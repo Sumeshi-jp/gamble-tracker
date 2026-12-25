@@ -103,7 +103,7 @@
   function renderChrome() {
     if (ui.theme === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = ui.theme;
-    document.querySelector('meta[name="theme-color"]').content = isDark() ? '#141311' : '#faf9f7';
+    document.querySelector('meta[name="theme-color"]').content = isDark() ? '#0f1110' : '#d9dedc';
     const setIcon = (id, name, label) => {
       $(id).querySelector('use').setAttribute('href', '#i-' + name);
       $(id).setAttribute('aria-label', label);
@@ -134,7 +134,7 @@
 
   function renderHome(entries) {
     const t = L.total(entries), all = L.total(state.entries);
-    put('net', signed(t.net), 'net figure ' + tone(t.net));
+    put('net', signed(t.net), 'net ' + tone(t.net));
     put('returned', yen(t.returned));
     put('spent', yen(t.spent));
     put('rate', percent(t));
@@ -248,11 +248,10 @@
       const w = Math.min(18, band * 0.62);
       data.forEach((r, i) => {
         if (!r.net) return;
-        const x = X(i) - w / 2, y0 = Y(0), y1 = Y(r.net), dir = r.net > 0 ? 1 : -1;
-        const q = Math.min(4, Math.abs(y0 - y1), w / 2);
+        const x = X(i) - w / 2, y0 = Y(0), y1 = Y(r.net);
         s.append(svg('path', {
           class: r.net > 0 ? 'plus' : 'minus',
-          d: `M${x} ${y0}V${y1 + dir * q}Q${x} ${y1} ${x + q} ${y1}H${x + w - q}Q${x + w} ${y1} ${x + w} ${y1 + dir * q}V${y0}Z`,
+          d: `M${x} ${y0}V${y1}H${x + w}V${y0}Z`,
         }));
       });
     } else {
