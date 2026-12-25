@@ -42,3 +42,9 @@ test('保存データの往復・検査・合体', () => {
   const m = L.merge(s, { budget: 1, entries: [e('a', '2026-01-01', 9, 9), e('b', '2026-01-02', 1, 1)] });
   assert.deepEqual([m.budget, m.entries.length, m.entries[0].spent], [5000, 2, 9]);
 });
+test('仮の記録は確定した収支に入れず、使った額だけ上限用に数える', () => {
+  const x = [e('a', '2026-01-01', 1000, 3000), { ...e('b', '2026-01-02', 500, 900), pending: true }];
+  assert.deepEqual(L.total(x), { spent: 1000, returned: 3000, net: 2000, count: 2, outlay: 1500, pendingNet: 400, pendingCount: 1 });
+  assert.equal(L.trailing(x, '2026-01').at(-1).cumulative, 2000);
+  assert.deepEqual(L.parseData(L.serialize({ budget: null, entries: x })).entries, x);
+});

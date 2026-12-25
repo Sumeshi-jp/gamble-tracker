@@ -28,10 +28,14 @@
     return toKey(Math.floor(t / 12), (t % 12) + 1);
   }
 
+  // spent・returned・net は確定した記録だけ。仮の分は pending〜 に分け、outlay は仮も含めて使った額
   function total(entries) {
-    let spent = 0, returned = 0;
-    for (const e of entries) { spent += e.spent; returned += e.returned; }
-    return { spent, returned, net: returned - spent, count: entries.length };
+    let spent = 0, returned = 0, outlay = 0, pendingNet = 0, pendingCount = 0;
+    for (const e of entries) {
+      outlay += e.spent;
+      if (e.pending) { pendingNet += e.returned - e.spent; pendingCount++; } else { spent += e.spent; returned += e.returned; }
+    }
+    return { spent, returned, net: returned - spent, count: entries.length, outlay, pendingNet, pendingCount };
   }
 
   const inPeriod = (entries, prefix) => entries.filter((e) => e.date.startsWith(prefix));
@@ -86,7 +90,7 @@
       if (!e || typeof e.id !== 'string' || !e.id || !isDate(e.date) || !amount(e.spent) || !amount(e.returned)) {
         throw new Error('読めない記録があります');
       }
-      return { id: e.id, date: e.date, shop: text(e.shop, 60), pack: text(e.pack, 80), spent: e.spent, returned: e.returned, memo: text(e.memo, 300) };
+      return { id: e.id, date: e.date, shop: text(e.shop, 60), pack: text(e.pack, 80), spent: e.spent, returned: e.returned, memo: text(e.memo, 300), ...(e.pending === true && { pending: true }) };
     });
     return { budget: amount(d.budget) ? d.budget : null, entries };
   }
