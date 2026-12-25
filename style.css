@@ -105,7 +105,7 @@ main { padding-top: 4px; padding-bottom: calc(112px + env(safe-area-inset-bottom
 .with-pending { color: #f2f2f2; font-size: .875rem; } .with-pending:empty { display: none; }
 .tag { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: 600 .75rem/1.5 var(--sans); vertical-align: 2px; }
 .confirmable { display: flex; align-items: center; gap: 12px; } .confirmable .row { flex: 1; min-width: 0; }
-.fields .seg { margin: 0; } #report-note { margin-top: 8px; }
+.fields .seg, #unit { margin: 0; } #report-note { margin-top: 8px; }
 
 /* カレンダー */
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-content: start; }

@@ -48,3 +48,8 @@ test('仮の記録も合計に入れ、件数を別に数える。仮の印は�
   assert.equal(L.trailing(x, '2026-01').at(-1).cumulative, 2400);
   assert.deepEqual(L.parseData(L.serialize({ budget: null, entries: x })).entries, x);
 });
+test('日別の集計は末日まであり、累計は月の中で数える', () => {
+  const r = L.daily([e('a', '2028-02-02', 1000, 0), e('b', '2028-02-29', 0, 3000), e('c', '2028-01-31', 9, 0)], '2028-02');
+  assert.equal(r.length, 29);
+  assert.deepEqual([r[0], r[1], r[28]].map((x) => [x.date, x.net, x.cumulative]), [['2028-02-01', 0, 0], ['2028-02-02', -1000, -1000], ['2028-02-29', 3000, 2000]]);
+});

@@ -241,9 +241,18 @@
   }
 
   function renderReport(entries) {
-    const series = L.trailing(state.entries, month);
+    const byDay = document.querySelector('#unit :checked').value === 'day';
+    const m = +month.slice(5);
+    // label は横軸の文字（日別は混み合うので5日おき）、name は表と吹き出しに出す名前
+    const series = byDay
+      ? L.daily(entries, month).map((r, i) => ({ ...r, name: `${m}/${i + 1}`, label: i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : '' }))
+      : L.trailing(state.entries, month).map((r) => ({ ...r, name: r.month.replace('-', '/'), label: String(+r.month.slice(5)) }));
+    put('bars-title', byDay ? `${m}月の日別収支` : '月別の収支');
+    put('line-title', byDay ? `${m}月の累計` : '12か月の累計');
+    put('table-title', byDay ? '日別の表' : '月別の表');
+    put('unit-head', byDay ? '日' : '月');
     const count = series.reduce((s, r) => s + r.count, 0);
-    put('report-note', series.some((r) => r.pendingCount) ? '仮の記録も見込み額で計算に入れています。下の表で「仮」の印がある月は、確定すると金額が変わることがあります。' : '');
+    put('report-note', series.some((r) => r.pendingCount) ? '仮の記録も見込み額で計算に入れています。下の表で「仮」の印がある行は、確定すると金額が変わることがあります。' : '');
     drawChart($('bars'), series, 'net', count);
     drawChart($('line'), series, 'cumulative', count);
     const scope = document.querySelector('#scope :checked').value;
@@ -253,8 +262,11 @@
         el('span', { className: 'row-main' }, el('span', { title: s.name }, s.name || '未入力'), el('span', { className: 'sub' }, `${s.count}件${s.pendingCount ? `（仮${s.pendingCount}件）` : ''}・回収率 ${percent(s)}`)),
         el('span', { className: 'row-num' }, el('strong', { className: tone(s.net) }, signed(s.net)), el('span', { className: 'sub' }, `${yen(s.spent)} → ${yen(s.returned)}`)))))
       : el('p', { className: 'empty' }, 'この期間の記録はまだありません。'));
-    $('month-rows').replaceChildren(...[...series].reverse().map((r) => el('tr', {},
-      el('th', { scope: 'row' }, r.month.replace('-', '/'), ...(r.pendingCount ? [el('span', { className: 'pend' }, '仮')] : [])), el('td', {}, yen(r.spent)), el('td', {}, yen(r.returned)), el('td', { className: tone(r.net) }, signed(r.net)))));
+    const listed = [...series].reverse().filter((r) => !byDay || r.count);
+    $('table').hidden = !listed.length;
+    $('table-empty').hidden = !!listed.length;
+    $('table-rows').replaceChildren(...listed.map((r) => el('tr', {},
+      el('th', { scope: 'row' }, byDay ? dayName(r.date).replace(/^.*月/, '') : r.name, ...(r.pendingCount ? [el('span', { className: 'pend' }, '仮')] : [])), el('td', {}, yen(r.spent)), el('td', {}, yen(r.returned)), el('td', { className: tone(r.net) }, signed(r.net)))));
   }
 
   function drawChart(box, data, field, count) {
@@ -264,14 +276,14 @@
     const tk = L.ticks(Math.min(...values), Math.max(...values));
     const lo = tk[0], hi = tk[tk.length - 1];
     const Y = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
-    const band = (W - left - right) / 12;
+    const band = (W - left - right) / data.length;
     const X = (i) => left + band * (i + 0.5);
     const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, 'aria-hidden': 'true' });
     for (const v of tk) {
       s.append(svg('line', { x1: left, x2: W - right, y1: Y(v), y2: Y(v), class: v === 0 ? 'base' : 'grid' }),
         svg('text', { x: left - 8, y: Y(v) + 4, 'text-anchor': 'end' }, compact(v)));
     }
-    data.forEach((r, i) => s.append(svg('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, String(+r.month.slice(5)))));
+    data.forEach((r, i) => s.append(svg('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, r.label)));
     const cursor = svg('line', { y1: top, y2: H - bottom, class: 'cursor', visibility: 'hidden' });
     s.append(cursor);
     if (field === 'net') {
@@ -285,8 +297,11 @@
         }));
       });
     } else {
-      s.append(svg('polyline', { class: 'series', points: data.map((r, i) => `${X(i)},${Y(r.cumulative)}`).join(' ') }),
-        svg('circle', { class: 'dot', r: 5, cx: X(11), cy: Y(data[11].cumulative) }));
+      // 日別では、まだ来ていない日の線を引かない（先の日付の記録があればそこまで）
+      const shown = data.filter((r, i) => !r.date || r.date <= now() || data.slice(i).some((x) => x.count));
+      const last = shown.length - 1;
+      s.append(svg('polyline', { class: 'series', points: shown.map((r, i) => `${X(i)},${Y(r.cumulative)}`).join(' ') }),
+        svg('circle', { class: 'dot', r: 5, cx: X(last), cy: Y(shown[last].cumulative) }));
     }
     const tip = el('div', { className: 'tip', hidden: true });
     const hide = () => { tip.hidden = true; cursor.setAttribute('visibility', 'hidden'); };
@@ -295,7 +310,7 @@
       const r = data[i];
       if (!r) return hide();
       cursor.setAttribute('x1', X(i)); cursor.setAttribute('x2', X(i)); cursor.setAttribute('visibility', 'visible');
-      tip.replaceChildren(el('span', {}, r.month.replace('-', '/')), el('strong', {}, signed(r[field])));
+      tip.replaceChildren(el('span', {}, r.name), el('strong', {}, signed(r[field])));
       tip.hidden = false;
       tip.style.left = Math.min(W - tip.offsetWidth, Math.max(0, X(i) - tip.offsetWidth / 2)) + 'px';
     };
@@ -502,6 +517,7 @@
       [{ transform: `translateX(${by * 32}px)`, opacity: 0.3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
   });
   $('scope').addEventListener('change', render);
+  $('unit').addEventListener('change', render);
   $('hide-toggle').onclick = () => setUi({ hidden: !ui.hidden });
   $('theme-toggle').onclick = () => setUi({ theme: isDark() ? 'light' : 'dark' });
   $('add-day').onclick = () => openEntry(null, selectedDay());

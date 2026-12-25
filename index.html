@@ -13,8 +13,8 @@
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=11">
-<script src="theme.js?v=11"></script>
+<link rel="stylesheet" href="style.css?v=12">
+<script src="theme.js?v=12"></script>
 </head>
 <body>
 <a class="skip" href="#main">本文へ移動</a>
@@ -104,13 +104,19 @@
     </div>
 
     <div class="cols" data-page="report" hidden>
+      <section class="wide">
+        <fieldset class="seg" id="unit"><legend>収支のまとめ方</legend><div>
+          <label><input type="radio" name="unit" value="day" checked><span>日別</span></label>
+          <label><input type="radio" name="unit" value="month"><span>月別</span></label></div>
+        </fieldset>
+      </section>
       <section>
-        <h2 class="eyebrow">月別の収支</h2>
+        <h2 class="eyebrow" id="bars-title"></h2>
         <div class="chart" id="bars"></div>
         <p class="hint" id="report-note"></p>
       </section>
       <section>
-        <h2 class="eyebrow">12か月の累計</h2>
+        <h2 class="eyebrow" id="line-title"></h2>
         <div class="chart" id="line"></div>
       </section>
       <section>
@@ -122,10 +128,11 @@
         <div id="shops-report"></div>
       </section>
       <section>
-        <h2 class="eyebrow">月別の表</h2>
-        <table>
-          <thead><tr><th scope="col">月</th><th scope="col">使った額</th><th scope="col">戻った額</th><th scope="col">収支</th></tr></thead>
-          <tbody id="month-rows"></tbody>
+        <h2 class="eyebrow" id="table-title"></h2>
+        <p class="empty" id="table-empty">この月の記録はまだありません。</p>
+        <table id="table">
+          <thead><tr><th scope="col" id="unit-head"></th><th scope="col">使った額</th><th scope="col">戻った額</th><th scope="col">収支</th></tr></thead>
+          <tbody id="table-rows"></tbody>
         </table>
       </section>
     </div>
@@ -217,7 +224,7 @@
   </div>
 </dialog>
 
-<script src="logic.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="logic.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

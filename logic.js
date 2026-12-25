@@ -48,6 +48,18 @@
     });
   }
 
+  // その月の1日から末日まで。累計はその月の中で数える
+  function daily(entries, ym) {
+    const [y, m] = ym.split('-').map(Number);
+    let cumulative = 0;
+    return Array.from({ length: new Date(Date.UTC(y, m, 0)).getUTCDate() }, (_, i) => {
+      const date = toKey(y, m, i + 1);
+      const t = total(inPeriod(entries, date));
+      cumulative += t.net;
+      return { date, ...t, cumulative };
+    });
+  }
+
   function groupBy(entries, key) {
     const map = new Map();
     for (const e of entries) map.set(e[key], [...(map.get(e[key]) || []), e]);
@@ -101,7 +113,7 @@
     return { budget: current.budget ?? incoming.budget, entries: [...map.values()] };
   }
 
-  const api = { parseAmount, isDate, toKey, shiftMonth, total, inPeriod, trailing, byShop, byDay, budgetState, ticks, parseData, serialize, merge };
+  const api = { parseAmount, isDate, toKey, shiftMonth, total, inPeriod, trailing, daily, byShop, byDay, budgetState, ticks, parseData, serialize, merge };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Logic = api;
 })(globalThis);
